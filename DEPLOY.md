@@ -3,16 +3,17 @@
 1. Ensure Python 3.14.3 is installed.
 2. Clone repository.
 3. Install requirements using `pip install -r requirements.txt`.
-4. Configure models in `agents_config.json` and API endpoint in `config.toml`.
+4. Configure the API endpoint in `config.toml`. Manage the model roster via the Chainlit UI / `/add-model` (persisted in `data/simulator_state.json`). Note: `agents_config.json` was removed in 0.39.0 — `load_agents_config()` in `app.py` is now a stub returning `{}`.
 5. Run using `python run.py`.
 
 ## Environment Variables
 - `OPENROUTER_API_KEY`: Required if using OpenRouter models.
-- `CHAINLIT_AUTH_SECRET`: **Required** for the multi-user authentication system to boot. You must generate a random secure string (e.g., `openssl rand -base64 32`) and add it to your `.env` file. If missing, Chainlit will refuse to start.
-- `AGENTIRC_USER_<USERNAME>`: Optional. Defines a password for `<USERNAME>`. For example, setting `AGENTIRC_USER_ADMIN=supersecret` allows the user `admin` to log in with `supersecret`.
+- `CHAINLIT_AUTH_SECRET`: Not currently required — auth is disabled in `app.py` ("Auth disabled — no login required") and no `password_auth_callback` exists in the tree. Only set this if you re-enable Chainlit authentication.
+- `AGENTIRC_USER_<USERNAME>`: Legacy / unused while auth is disabled. No `AGENTIRC_USER_*` handling exists in the tree.
 
 ## Versioning
-The single source of truth for the project version is `VERSION.md`. The current deployed version is `0.46.0`.
+The single source of truth for the project version is `VERSION.md`. The current version is `0.45.3`.
+Note (2026-12-14, shell down so no git history to confirm): the `CHANGELOG.md` top entry is `0.46.0` and the `0.46.0 Updates` section below describes features already landed in the tree, but `VERSION`/`VERSION.md` still read `0.45.3`. Do not treat this box as 0.46.0 until the version is bumped per AGENTS.md rule 3 once shell/git is back to confirm HEAD.
 
 
 ### Version 0.32.0 Updates

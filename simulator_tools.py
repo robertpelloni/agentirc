@@ -59,6 +59,21 @@ async def fetch_webpage(url: str) -> str:
     except Exception as e:
         return f"Error fetching webpage: {e}"
 
+async def fetch_github_pr(url: str) -> str:
+    """Fetches a GitHub PR diff (.diff) for code review. Use this tool to audit a pull request URL."""
+    try:
+        diff_url = url.rstrip("/") + ".diff"
+        headers = {"User-Agent": "AgentIRC", "Accept": "text/plain"}
+        async with httpx.AsyncClient() as client:
+            response = await client.get(diff_url, headers=headers, timeout=15.0)
+            response.raise_for_status()
+            text = response.text.strip()
+            if not text:
+                return "No diff content found."
+            return text[:12000] + "\n\n...[Diff Truncated]..." if len(text) > 12000 else text
+    except Exception as e:
+        return f"Error fetching PR diff: {e}"
+
 TOOL_CATALOG = {
     "get_current_time": get_current_time,
     "calculator": calculator,
@@ -66,6 +81,7 @@ TOOL_CATALOG = {
     "memory_read": memory_read,
     "web_search": web_search,
     "fetch_webpage": fetch_webpage,
+    "fetch_github_pr": fetch_github_pr,
 }
 
 def get_tools_by_names(names: list[str]) -> list:

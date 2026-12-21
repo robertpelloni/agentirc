@@ -9,13 +9,38 @@ from autogen_ext.models.openai import OpenAIChatCompletionClient
 from simulator_core import MODERATOR_MODES, display_agent_name
 from simulator_tools import get_tools_by_names
 
-def get_client(model_name: str, global_config: dict[str, Any]):
+def get_client(
+    model_name: str,
+    global_config: dict[str, Any],
+    base_url_override: str | None = None,
+):
     provider_config = global_config.get("provider", {})
-    base_url = provider_config.get("base_url", "https://openrouter.ai/api/v1")
+    base_url = base_url_override or provider_config.get(
+        "base_url", "https://openrouter.ai/api/v1"
+    )
     api_key_env = provider_config.get("api_key_env", "OPENROUTER_API_KEY")
+
+    # Provider-specific env vars (ported from app.py so the canonical
+    # builder keeps parity; app.py keeps separate session-bound copies
+    # and does not import this module, so no shadowing).
+    api_key = None
+    if base_url and "kilo.ai" in base_url:
+        api_key = os.environ.get("KILOCODE_API_KEY")
+    elif base_url and "cline.bot" in base_url:
+        api_key = os.environ.get("CLINE_API_KEY")
+
+    if not api_key:
+        api_key = os.environ.get(api_key_env)
+
+    # Ollama native support
+    if model_name.startswith("ollama/"):
+        base_url = "http://localhost:11434/v1"
+        api_key = "ollama"  # placeholder API key required by OpenAI client
+        model_name = model_name.replace("ollama/", "", 1)
+
     return OpenAIChatCompletionClient(
         model=model_name,
-        api_key=os.environ.get(api_key_env),
+        api_key=api_key,
         base_url=base_url,
         model_info={
             "vision": False,

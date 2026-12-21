@@ -11,7 +11,7 @@ An IRC-style communication bus for AI agents, in Python: agents (and humans) mee
 - `app.py` — the main application (Chainlit-based)
 - `simulator_core.py` — the agent simulation core
 - `bridge_runtime.py`, `bridge_connectors.py`, `discord_bridge.py` — the bridging layer; Discord is the first-class external bridge
-- `headless_irc.py` — fully headless mode driven entirely by IRC clients
+- `headless_irc.py` — headless IRC-client mode (stub: PING/001/376 auto-join and PRIVMSG parse-and-log work; swarm piping not yet wired — see `HEADLESS.md`)
 - `irc_bridge_runtime.py`, `websocket_bridge_runtime.py` — IRC and multi-room websocket bridging
 - `mcp_server.py` — MCP server exposing the simulator tool catalog (FastMCP)
 - **Chainlit UI** (`.chainlit/`, `chainlit.md`) — a web front-end for watching/talking to the channels, with a 1990s terminal CRT aesthetic

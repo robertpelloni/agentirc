@@ -14,15 +14,27 @@ from simulator_core import INBOX_DIR, OUTBOX_DIR, list_payload_files, load_exter
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("discord_bridge")
 
-# Try to import discord
+# Try to import discord. Do NOT exit here: this module must stay importable
+# (e.g. for smoke checks) on machines without discord.py installed.
 try:
     import discord
-except ImportError:
-    logger.error("discord.py is not installed. Please run `pip install discord.py`")
-    sys.exit(1)
 
-class DiscordBridge(discord.Client):
+    _DISCORD_AVAILABLE = True
+except ImportError:
+    discord = None  # type: ignore[assignment]
+    _DISCORD_AVAILABLE = False
+    logger.error("discord.py is not installed. Please run `pip install discord.py`")
+
+if _DISCORD_AVAILABLE:
+    _DiscordBase = discord.Client
+else:
+    _DiscordBase = object
+
+
+class DiscordBridge(_DiscordBase):
     def __init__(self, *args, **kwargs):
+        if not _DISCORD_AVAILABLE:
+            raise ImportError("discord.py is not installed. Please run `pip install discord.py`")
         super().__init__(*args, **kwargs)
         self.polling_task = None
         self.target_channel_id = int(os.environ.get("DISCORD_CHANNEL_ID", "0"))
@@ -102,6 +114,9 @@ class DiscordBridge(discord.Client):
             await asyncio.sleep(2.0)
 
 if __name__ == "__main__":
+    if not _DISCORD_AVAILABLE:
+        logger.error("discord.py is not installed. Please run `pip install discord.py`")
+        sys.exit(1)
     token = os.environ.get("DISCORD_TOKEN")
     if not token:
         logger.error("Please set the DISCORD_TOKEN environment variable.")

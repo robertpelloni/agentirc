@@ -1,6 +1,18 @@
 import asyncio
+import json
 import logging
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
+
+try:
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+    from simulator_core import INBOX_DIR
+except Exception:
+    INBOX_DIR = Path("inbox")
 
 # Setup standard logging
 logging.basicConfig(level=logging.INFO)
@@ -66,8 +78,27 @@ class HeadlessIRCClient:
 
             logger.info(f"[{target}] <{sender}> {message}")
 
-            # Here we would normally pipe this message into simulator_core.py and the AutoGen swarm
-            # For now, it's a stub to acknowledge receipt.
+            # Bridge into the swarm via the file-based INBOX (mirrors
+            # discord_bridge.py): the app/runtime side picks these up, so
+            # headless PRIVMSGs are persisted, not just logged.
+            try:
+                payload = {
+                    "kind": "chat",
+                    "source": "headless_irc",
+                    "channel": target,
+                    "author": sender,
+                    "content": message,
+                    "timestamp": datetime.now().isoformat(),
+                }
+                INBOX_DIR.mkdir(parents=True, exist_ok=True)
+                timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                file_path = INBOX_DIR / f"agentirc-headless-{timestamp}.json"
+                file_path.write_text(
+                    json.dumps(payload, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            except Exception as e:
+                logger.error(f"Error writing headless PRIVMSG to INBOX: {e}")
 
         except Exception as e:
             logger.error(f"Error parsing PRIVMSG: {e}")
