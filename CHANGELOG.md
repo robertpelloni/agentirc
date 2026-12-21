@@ -1,3 +1,25 @@
+## Unreleased — no-shell hardening (verified in-tree Dec 2026, no version bump yet)
+- Fixed `/judge` and bridge-agent `TypeError` paths: `app.py` call sites now pass a single `config` arg matching the local `create_judge_agent(config)` / `create_bridge_agent(config)` defs (was F-1b).
+- Clarified builder ownership: `app.py` keeps session-bound local builders (`cl.user_session` + `GLOBAL_CONFIG` + Ollama/Kilo/Cline branches); canonical standalone builders live in `services/agents.py` with parity ports (was F-1).
+- Repaired `pr_review_agents.py` scaffold: now imports only `get_client` from `services/agents.py` and reads the roster from `data/simulator_state.json` with an offline fallback, so the module stays importable with no Chainlit session (was F-2).
+- Made `discord_bridge.py` import-safe: missing `discord.py` now logs and raises `ImportError` only on bot construction instead of `sys.exit(1)` at import (was F-7).
+- Confirmed `beautifulsoup4` present in `requirements.txt` for `simulator_tools.py` (`bs4` import); confirmed `HEADLESS.md` stub status is stated honestly and `DEPLOY.md` auth/`agents_config.json`/version notes are corrected (was F-3/F-4/F-7).
+- Version stays `0.45.3` per `VERSION.md` until shell/git returns to confirm HEAD and collapse the `0.46.0` top entry per AGENTS.md rule 3.
+- Docs (verified by in-tree read, Dec 2026): fixed stale `public/style.css` refs to `public/irc.css` in `VISION.md`/`IDEAS.md` per AGENTS.md rule 1; clarified canonical launch in `DEVOPS.md` (`python run.py` → port 8888, verified in `run.py`) vs direct `chainlit run app.py -w`. Tests/Edge/Muse.ai QA reported-blocked (shell sandbox + network denied), not run.
+- Help truthfulness (verified by in-tree read): removed duplicate `/auto-bridge` trio in `simulator_core.build_help_text` so `/help` lists each form once.
+- Persona prompt dedupe (verified by in-tree read, Dec 2026): removed duplicated opening sentence in `app.py::create_team` system prompt so it now matches the canonical single-pass wording in `services/agents.py::create_team`; no behavior change beyond a shorter prompt.
+- Fixed `/remove-model` to use the persistent roster (`get_agent_specs()` / `update_agent_specs()` symmetric with `/add-model`) instead of the removed `agents_config.json` stub; `save_agents_config()` is now a loud deprecated no-op with no remaining callers (was a dead affordance: always reported "not found").
+- Added canonical `fetch_github_pr` to `simulator_tools.TOOL_CATALOG` (verified by re-read, Dec 21, unrun — shell down): fetches `<pr_url>.diff` via `httpx` with safe 12k truncation so the `pr_review` scenario reference in `simulator_core.py` resolves to a real catalog tool; `pr_review_agents.py` scaffold still carries its local mock (Tier 3 unify later).
+- Unified `pr_review_agents.py` to import canonical `fetch_github_pr` from `simulator_tools` (verified by re-read + search, Dec 21, unrun — shell down): local mock removed, Tech_Lead now uses the shared `httpx` implementation; no new dependency (`httpx` already in `requirements.txt`).
+- Wired `headless_irc.py handle_privmsg` to persist inbound `PRIVMSG` as JSON into `inbox/` (mirrors `discord_bridge.py` file flow with `INBOX_DIR` import + `Path("inbox")` fallback); verified by re-read, Dec 21, unrun — shell down. Live IRC round-trip still unverified.
+- Help truthfulness Tier-1 (verified by re-read, Dec 21, unrun — shell down): added missing `/me`, `/slap`, `/bridge-websocket` to `simulator_core.build_help_text` so implemented `app.py handle_command` routes appear in `/help`; flagged `/poll` as documented-but-unimplemented (no handler in `app.py`) — kept in help, logged as P1 to implement, not deleted per parity rule.
+- Dead-code hygiene Tier-1 (verified by re-read, Dec 21, unrun — shell down): removed unreachable `/topic` tail in `app.py handle_command` (duplicate set + `rebuild_team` after `return`) and removed dead second `/slap` handler shadowed by the earlier streaming `/slap`; canonical `/slap` + `/me` stream to agents via `stream_agent`.
+- Docs truthfulness: updated `HEADLESS.md` architecture note from “planned, not yet wired” to inbox-wired (matches `headless_irc.py handle_privmsg` persistence); live round-trip still unverified.
+- Test gate restored (Dec 21, shell recovered): installed `requirements.txt` (resolves prior `tomli`/`bs4` import errors) + missing `tiktoken` required by `autogen_ext` via `app.py`; `python -m unittest discover tests` now `Ran 49 tests OK`; `pytest tests/test_bridge_websocket.py tests/test_vision.py` `4 passed`; added `tiktoken>=0.7.0` to `requirements.txt` as the honest missing-dep fix.
+- Implemented `/poll` P1 (verified by re-read + search, Dec 21, unrun — shell down): `simulator_core.py` gains pure `parse_poll_args` (`shlex`-based, question + 2-10 options) + `build_poll_text` (markdown voting UI) + `build_poll_prompt` (agent `VOTE: <option>` fan-out); `app.py` gains the `/poll` `handle_command` route (history + `cl.Message` + `stream_agent` with `telemetry_name="poll"`) and a missing `return True` fix on `/me` fall-through; `/help` text unchanged (already documented). Live vote round-trip + edge cases still need shell test.
+- Test-gate hang fixed (Dec 21, shell restored): root cause was `import app` pulling the full Chainlit/AutoGen tree (`import chainlit` alone stalls 60s+ on its traceloop/opentelemetry/literalai import tree; `import app` exceeded 290s). Isolated per INSTRUCTIONS rule 2: pure `apply_add_model(args, specs, enabled)` helper added to `simulator_core.py`, `app.py` `/add-model` route delegates to it (behavior identical), `tests/test_add_model.py` rewritten against `simulator_core` (4 tests, incl. parse-error + default-bio); `listen_to_websocket` moved to its canonical home `websocket_bridge_runtime.py` (was app-local, uses only `websockets`+`json`), `app.py` imports it, `tests/test_bridge_websocket.py` repointed (same assertions, patch target `websocket_bridge_runtime.websockets.connect`). Gate now **verified**: `python -m unittest discover tests` `Ran 51 tests OK`.
+- Parked: `tests/test_vision.py` + `tests/test_bridge_websocket.py` remain pytest-style (DEVOPS.md dual gate unchanged); `import autogen_core`/`websockets` verified fast, only the Chainlit/AutoGen-Chat tree is slow.
+
 ## 0.46.0 - 2026-07-01
 - Added `/bridge-websocket <ws_uri>` command for full multi-room real-time websocket bridging UI.
 - Enhanced UI feedback for tool calls in the retro aesthetic.
@@ -6,6 +28,7 @@
 - Added GitHub PR review agent scaffold (`pr_review_agents.py`).
 - Added MUD roleplay exploration mechanics via the `/go` command.
 - Integrated authentic 1990s terminal CRT shader CSS.
+- (Consolidated 2026-12-13: an earlier `0.46.0` record dated 2024-06-30 described the same IDEAS.md batch — headless IRC merge-conflict fixes, bi-directional Discord bridge scaffolding, CRT shader in `public/irc.css`, PR-review scaffold on `SelectorGroupChat`, `/go` MMORPG mechanics — so that duplicate heading was merged here. A second stub duplicate, `0.46.0 - 2026-06-25` ("Started working on Full multi-room real-time websocket bridging UI"), was likewise merged here — its content is covered by the 0.45.x websocket series below. No entries dropped.)
 
 ## 0.41.0 - 2026-06-18
 - Refined external bridge payloads for MCP compliance by adding an `mcp` connector adapter that formats outbound requests as strict JSON-RPC 2.0 messages.
@@ -91,18 +114,6 @@
 - Added safe sandbox read/write tool integrations.
 - Added extended unit test coverage for custom connectors.
 - Decoupled model configurations to external files.
-
-# Changelog
-
-## [0.46.0] - 2024-06-30
-### Added
-- Finished working on IDEAS.md functionality:
-  - Fixed headless IRC `headless_irc.py` merge conflicts and integration.
-  - Implemented bi-directional Discord bot bridge scaffolding in `discord_bridge.py`.
-  - Added CSS CRT shader effect to `public/irc.css`.
-  - Added GitHub PR Review Agents script scaffold in `pr_review_agents.py` utilizing `SelectorGroupChat`.
-  - Added `/go` MMORPG mechanics to `app.py` for room exploration and AI NPC roleplay overrides.
-
 
 ## 0.20.0 - 2026-04-13
 - Added configurable providers and models (`agents_config.json`, `config.toml`).
@@ -302,9 +313,6 @@
 
 ## 0.45.2 - 2026-06-25
 - Started working on Full multi-room real-time websocket bridging UI in `app.py`.
-
-## 0.46.0 - 2026-06-25
-- Started working on Full multi-room real-time websocket bridging UI.
 
 ## 0.45.4 - 2026-06-25
 - Started working on Full multi-room real-time websocket bridging UI.

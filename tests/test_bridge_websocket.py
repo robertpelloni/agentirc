@@ -3,9 +3,9 @@ import json
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-# In order to test app.py, we need to mock a lot of Chainlit state.
-# Since it's tightly coupled to Chainlit, we will test the logic of `listen_to_websocket` directly.
-import app
+# listen_to_websocket lives in the light websocket_bridge_runtime module
+# (no Chainlit import) so this file stays fast under unittest discover.
+from websocket_bridge_runtime import listen_to_websocket
 
 @pytest.mark.asyncio
 async def test_listen_to_websocket_valid_mcp():
@@ -27,8 +27,8 @@ async def test_listen_to_websocket_valid_mcp():
     mock_ws.__aenter__.return_value = mock_ws
     mock_ws.__aiter__.return_value = [json.dumps(valid_payload)]
 
-    with patch("app.websockets.connect", return_value=mock_ws):
-        await app.listen_to_websocket("ws://fake.uri", session_team, send_system_notice, stream_agent)
+    with patch("websocket_bridge_runtime.websockets.connect", return_value=mock_ws):
+        await listen_to_websocket("ws://fake.uri", session_team, send_system_notice, stream_agent)
 
     # Verify notices and streams
     assert send_system_notice.call_count == 2
@@ -58,8 +58,8 @@ async def test_listen_to_websocket_invalid_mcp():
     mock_ws.__aenter__.return_value = mock_ws
     mock_ws.__aiter__.return_value = [json.dumps(invalid_payload)]
 
-    with patch("app.websockets.connect", return_value=mock_ws):
-        await app.listen_to_websocket("ws://fake.uri", session_team, send_system_notice, stream_agent)
+    with patch("websocket_bridge_runtime.websockets.connect", return_value=mock_ws):
+        await listen_to_websocket("ws://fake.uri", session_team, send_system_notice, stream_agent)
 
     assert stream_agent.call_count == 0
     # call 1: connected

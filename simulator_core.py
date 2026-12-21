@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -490,6 +491,8 @@ def build_help_text() -> str:
 - `/mode <broadcast|discuss>` - Switch between one-pass replies and group discussion.
 - `/topic <text>` - Set or inspect the current topic.
 - `/nick <name>` - Change your IRC nick.
+- `/me <text>` - Send an IRC-style action message.
+- `/slap [target]` - Slap a user around with a large trout.
 - `/poll "Question?" Opt1 Opt2` - Start a vote across active agents.
 - `/status` - Show the live simulator configuration.
 - `/dashboard` - Show a high-level operator dashboard across rooms.
@@ -510,6 +513,7 @@ def build_help_text() -> str:
 - `/auto-bridge` - Show auto-bridge status.
 - `/bridge-export <room> [count]` - Export a room snapshot as an external bridge payload.
 - `/bridge-runtime` - Show external bridge runtime directory status.
+- `/bridge-websocket <ws_uri>` - Spawn background listener for remote payload execution.
 - `/connectors` - List available external connector adapters.
 - `/outbox` - List recent external bridge payload files.
 - `/inbox` - List inbound bridge payload files.
@@ -518,9 +522,6 @@ def build_help_text() -> str:
 - `/room [name]` - Show the current room or switch to another room.
 - `/new-room <name>` - Create a new room and switch into it.
 - `/delete-room <name>` - Delete a room.
-- `/auto-bridge` - Show auto-bridge status.
-- `/auto-bridge <target> <interval> [note|ai] [role] [focus]` - Auto-send bridge notes every N prompts.
-- `/auto-bridge stop` - Stop the active auto-bridge.
 - `/archives` - List saved room archives.
 - `/archive-room [name]` - Save the active room to a room archive.
 - `/restore-room <archive> [room]` - Restore an archive into a room.
@@ -1832,6 +1833,84 @@ def build_judge_prompt(history: list[dict[str, Any]], config: dict[str, Any], fo
         f"Focus: {requested_focus}\n\n"
         "Transcript:\n"
         f"{transcript}"
+    )
+
+
+def parse_poll_args(args: str) -> tuple[str | None, list[str], str | None]:
+    """Parse `/poll "Question?" Opt1 Opt2 [...]` args.
+
+    Returns (question, options, error). Error is None on success.
+    """
+    try:
+        parts = shlex.split(args)
+    except ValueError as exc:
+        return None, [], f"Parse error: {exc}"
+    if len(parts) < 3:
+        return None, [], 'Usage: `/poll "Question?" Opt1 Opt2` (question plus 2-10 options)'
+    question = parts[0].strip()
+    options = [opt.strip() for opt in parts[1:] if opt.strip()]
+    if not question:
+        return None, [], "Poll question must not be empty."
+    if len(options) < 2:
+        return None, [], 'Usage: `/poll "Question?" Opt1 Opt2` (question plus 2-10 options)'
+    if len(options) > 10:
+        return None, [], "Poll supports at most 10 options."
+    return question, options, None
+
+
+def build_poll_text(question: str, options: list[str]) -> str:
+    lines = [f"**Poll: {question}**", ""]
+    for index, option in enumerate(options, start=1):
+        lines.append(f"{index}. {option}")
+    lines.append("")
+    lines.append("Agents: reply with one line `VOTE: <option>` using the exact option text.")
+    return "\n".join(lines)
+
+
+def build_poll_prompt(question: str, options: list[str]) -> str:
+    numbered = "\n".join(f"{index}. {option}" for index, option in enumerate(options, start=1))
+    return (
+        "You are voting in an IRC-style multi-model poll. "
+        "Reply with exactly one line of the form `VOTE: <option>` "
+        "using the exact option text, then one short sentence explaining why.\n\n"
+        f"Question: {question}\n"
+        f"Options:\n{numbered}"
+    )
+
+
+def apply_add_model(
+    args: str, agent_specs: dict[str, Any], enabled_agents: list[str]
+) -> tuple[str, bool]:
+    """Apply `/add-model` roster mutation (pure orchestration logic).
+
+    Parses `<name> <provider> <model_id> ["persona override"]`, mutates
+    `agent_specs` and `enabled_agents` in place exactly as the `app.py`
+    `/add-model` route does, and returns `(notice, applied)`. Persistence,
+    user notices, and team rebuilds stay with the caller so this remains
+    importable (and unit-testable) without Chainlit.
+    """
+    try:
+        parts = shlex.split(args)
+    except ValueError as exc:
+        return f"Parse error: {exc}", False
+    if len(parts) < 3:
+        return (
+            'Usage: `/add-model <name> <provider> <model_id> ["persona override"]`',
+            False,
+        )
+    name, provider, model_id = parts[0], parts[1], parts[2]
+    bio = parts[3] if len(parts) > 3 else f"A new model instantiated as {name}."
+    agent_specs[name] = {
+        "model": f"{provider}/{model_id}",
+        "color": "#aaaaaa",
+        "bio": bio,
+        "pricing": {"input_per_million": 0.0, "output_per_million": 0.0},
+    }
+    enabled_agents.append(name)
+    return (
+        f"Model **{name}** added to catalog and enabled. "
+        "Restart session if needed to fully map catalog changes.",
+        True,
     )
 
 

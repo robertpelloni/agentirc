@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import shutil
+import websockets
 from datetime import datetime
 from pathlib import Path
 
@@ -86,6 +87,41 @@ async def poll_outbox_once(uri: str, dry_run: bool) -> list[dict]:
             events.append(error_event)
     return events
 
+
+
+async def listen_to_websocket(uri: str, session_team, send_system_notice, stream_agent):
+    """Listen on a websocket URI and fan MCP JSON-RPC 2.0 payloads into the swarm.
+
+    Canonical home of the listener previously defined in `app.py`; that route
+    now imports this function so behavior is identical while the logic stays
+    importable (and unit-testable) without Chainlit.
+    """
+    try:
+        async with websockets.connect(uri) as websocket:
+            await send_system_notice(f"Websocket bridge connected to {uri}")
+            async for message in websocket:
+                try:
+                    data = json.loads(message)
+                    # Enforce MCP JSON-RPC 2.0 compliance for incoming payloads
+                    if data.get("jsonrpc") != "2.0":
+                        await send_system_notice("Received invalid payload: strictly requires MCP JSON-RPC 2.0 compliance.")
+                        continue
+
+                    method = data.get("method")
+                    payload = data.get("params", {})
+
+                    if method and payload:
+                        # Feed to swarm
+                        await send_system_notice(f"[BRIDGED] Received MCP '{method}' payload: {payload}")
+                        await stream_agent(
+                            session_team,
+                            json.dumps(payload),
+                            telemetry_name="websocket"
+                        )
+                except Exception as e:
+                    await send_system_notice(f"Error processing websocket message: {e}")
+    except Exception as e:
+        await send_system_notice(f"Websocket bridge connection failed: {e}")
 
 
 def runtime_status(uri: str) -> dict:

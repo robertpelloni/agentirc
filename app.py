@@ -4,7 +4,6 @@ import os
 
 
 import typing
-import websockets
 import httpx
 import tomli
 import re
@@ -30,17 +29,18 @@ import anyio.to_thread
 
 from bridge_connectors import build_connector_catalog_text
 from simulator_tools import get_tools_by_names, TOOL_CATALOG
-from services.agents import (
-    get_client,
-    create_team,
-    create_judge_agent,
-    create_bridge_agent,
-)
+# NOTE (2026-12-13, no-shell cycle): app.py uses session-bound local builders
+# below (get_client/create_team/create_judge_agent/create_bridge_agent, tied
+# to cl.user_session + GLOBAL_CONFIG + Ollama/Kilo/Cline branches). The
+# canonical standalone builders live in services/agents.py (used by
+# pr_review_agents.py); they are intentionally NOT imported here to avoid
+# shadowing confusion (was F-1).
 from simulator_core import (
     DEFAULT_ROOM_NAME,
     EXPORT_DIR,
     MODERATOR_MODES,
     STATE_FILE,
+    apply_add_model,
     apply_scenario,
     append_history,
     build_agent_detail_text,
@@ -69,6 +69,8 @@ from simulator_core import (
     build_lineups_text,
     build_moderator_modes_text,
     build_personas_text,
+    build_poll_prompt,
+    build_poll_text,
     build_replay_comparison_text,
     build_replay_text,
     build_replay_window_text,
@@ -110,6 +112,7 @@ from simulator_core import (
     make_initial_rooms,
     parse_command,
     parse_direct_message,
+    parse_poll_args,
     record_agent_response,
     record_bridge_ai_event,
     record_bridge_event,
@@ -142,6 +145,7 @@ from simulator_core import (
     write_outbox_payload,
     resolve_room_archive,
 )
+from websocket_bridge_runtime import listen_to_websocket
 
 
 async def patched_run_sync(func: typing.Callable, *args, **kwargs):
@@ -240,8 +244,10 @@ AGENT_SPECS = load_agents_config()
 
 
 def save_agents_config():
-    with open("agents_config.json", "w") as f:
-        json.dump(AGENT_SPECS, f, indent=4)
+    # Deprecated (0.39.0): `agents_config.json` was removed; roster lives in
+    # persistent state via `update_agent_specs()`. Kept as a no-op so legacy
+    # callers fail loudly instead of recreating the removed file.
+    raise RuntimeError("save_agents_config is removed; use update_agent_specs()")
 
 
 def load_global_config():
@@ -543,12 +549,9 @@ def create_team(config: dict):
         spec = specs.get(name)
         if not spec:
             continue
-        spec = get_agent_specs()[name]
         peers = [display_agent_name(peer) for peer in enabled_agents if peer != name]
         persona = config.get("persona_overrides", {}).get(name, spec["bio"])
         system_message = (
-            f"You are {display_agent_name(name)}. You are speaking as yourself with your own personality developed through training. "
-            "Do NOT simulate a fake IRC conversation or simulate multiple users. You are in an IRC chat room but you are just one participant. "
             f"You are {display_agent_name(name)}, speaking as yourself with your own personality developed through training. "
             "You are participating in an IRC-style multi-model discussion, but do NOT simulate a 'fake' IRC conversation "
             "or simulate multiple users. Just be yourself. "
@@ -727,7 +730,7 @@ async def execute_bridge_ai(
         role,
         focus,
     )
-    bridge_agent = create_bridge_agent(get_config(), GLOBAL_CONFIG)
+    bridge_agent = create_bridge_agent(get_config())
     await send_system_notice(
         f"Bridge agent summarizing **{resolved_source}** for **{resolved_target}**..."
     )
@@ -846,35 +849,6 @@ async def run_automation_loop():
 
 
 
-async def listen_to_websocket(uri: str, session_team, send_system_notice, stream_agent):
-    try:
-        async with websockets.connect(uri) as websocket:
-            await send_system_notice(f"Websocket bridge connected to {uri}")
-            async for message in websocket:
-                try:
-                    data = json.loads(message)
-                    # Enforce MCP JSON-RPC 2.0 compliance for incoming payloads
-                    if data.get("jsonrpc") != "2.0":
-                        await send_system_notice("Received invalid payload: strictly requires MCP JSON-RPC 2.0 compliance.")
-                        continue
-
-                    method = data.get("method")
-                    payload = data.get("params", {})
-
-                    if method and payload:
-                        # Feed to swarm
-                        await send_system_notice(f"[BRIDGED] Received MCP '{method}' payload: {payload}")
-                        await stream_agent(
-                            session_team,
-                            json.dumps(payload),
-                            telemetry_name="websocket"
-                        )
-                except Exception as e:
-                    await send_system_notice(f"Error processing websocket message: {e}")
-    except Exception as e:
-        await send_system_notice(f"Websocket bridge connection failed: {e}")
-
-
 async def handle_command(command: str, args: str) -> bool:
     config = get_config()
     persistent_state = get_persistent_state()
@@ -915,41 +889,33 @@ async def handle_command(command: str, args: str) -> bool:
         await stream_agent(
             cl.user_session.get(SESSION_TEAM_KEY), content, telemetry_name="system"
         )
-    if command == "/add-model":
-        import shlex
+        return True
 
-        try:
-            parts = shlex.split(args)
-        except ValueError as e:
-            await send_system_notice(f"Parse error: {e}")
+    if command == "/poll":
+        question, options, error = parse_poll_args(args)
+        if error:
+            await send_system_notice(error)
             return True
-
-        if len(parts) < 3:
-            await send_system_notice(
-                'Usage: `/add-model <name> <provider> <model_id> ["persona override"]`'
-            )
-            return True
-
-        name = parts[0]
-        provider = parts[1]
-        model_id = parts[2]
-        bio = parts[3] if len(parts) > 3 else f"A new model instantiated as {name}."
-
-        agent_specs = get_agent_specs()
-        agent_specs[name] = {
-            "model": f"{provider}/{model_id}",
-            "color": "#aaaaaa",
-            "bio": bio,
-            "pricing": {"input_per_million": 0.0, "output_per_million": 0.0},
-        }
-        update_agent_specs(agent_specs)
-
-        # Enable it in the active room configuration so it's usable right away
-        config["enabled_agents"].append(name)
-
-        await send_system_notice(
-            f"Model **{name}** added to catalog and enabled. Restart session if needed to fully map catalog changes."
+        poll_text = build_poll_text(question, options)
+        poll_prompt = build_poll_prompt(question, options)
+        add_history_entry(author="system", content=poll_text, kind="system")
+        await cl.Message(author="system", content=poll_text).send()
+        # Fan the poll out to the active agent team for votes.
+        await stream_agent(
+            cl.user_session.get(SESSION_TEAM_KEY), poll_prompt, telemetry_name="poll"
         )
+        return True
+
+    if command == "/add-model":
+        agent_specs = get_agent_specs()
+        notice, applied = apply_add_model(
+            args, agent_specs, config["enabled_agents"]
+        )
+        if applied:
+            update_agent_specs(agent_specs)
+        await send_system_notice(notice)
+        if not applied:
+            return True
         rebuild_team()
         if "update_settings_panel" in globals():
             await globals()["update_settings_panel"]()
@@ -961,13 +927,14 @@ async def handle_command(command: str, args: str) -> bool:
             await send_system_notice("Usage: `/remove-model <name>`")
             return True
 
-        if name not in AGENT_SPECS:
+        agent_specs = get_agent_specs()
+        if name not in agent_specs:
             await send_system_notice(f"Model **{name}** not found in catalog.")
             return True
 
-        # Remove from global config
-        del AGENT_SPECS[name]
-        save_agents_config()
+        # Remove from persistent roster (symmetric with /add-model)
+        del agent_specs[name]
+        update_agent_specs(agent_specs)
 
         # Remove from active room if present
         if name in config["enabled_agents"]:
@@ -998,11 +965,6 @@ async def handle_command(command: str, args: str) -> bool:
         await update_settings_ui()
         await send_system_notice(f"Topic changed to: {args}")
         return True
-        config["topic"] = args
-        rebuild_team()
-        await update_settings_ui()
-        await send_system_notice(f"Topic changed to: {args}")
-        return True
 
     if command == "/nick":
         if not args:
@@ -1010,14 +972,6 @@ async def handle_command(command: str, args: str) -> bool:
             return True
         config["nick"] = args
         await send_system_notice(f"Your nick is now **{args}**.")
-        return True
-
-    if command == "/slap":
-        target = args if args else "someone"
-        nick = config.get("nick", "operator")
-        action_msg = f"* {nick} slaps {target} around a bit with a large trout"
-        await send_system_notice(action_msg)
-        add_history_entry(author="system", content=action_msg, kind="system")
         return True
 
     if command == "/status":
@@ -1508,7 +1462,7 @@ async def handle_command(command: str, args: str) -> bool:
         if not get_history():
             await send_system_notice("Judge evaluation requires transcript history.")
             return True
-        judge_agent = create_judge_agent(config, GLOBAL_CONFIG)
+        judge_agent = create_judge_agent(config)
         judge_prompt = build_judge_prompt(get_history(), config, args)
         record_judge_run(config, judge_prompt)
         await send_system_notice(
