@@ -218,7 +218,7 @@ function setupAudioEngine() {
 
     const audio = document.createElement("audio");
     audio.id = "irc-audio-player";
-    audio.src = "/sounds/beep.wav";
+    audio.src = "/public/sounds/beep.wav";
     audio.style.display = "none";
     document.body.appendChild(audio);
 
@@ -227,11 +227,14 @@ function setupAudioEngine() {
         for (const m of mutations) {
             for (const node of m.addedNodes) {
                 if (node.nodeType === Node.ELEMENT_NODE) {
-                    // Only beep on new actual text/agent messages, ignoring local user inputs and sync pings
-                    const isMessage = node.className && typeof node.className === 'string' &&
-                                      (node.className.includes("message") || node.className.includes("step"));
-                    const isNotUser = !node.querySelector('.user-message') && !node.className.includes("user");
-                    const isNotSync = !node.className.includes("irc-sync-ping");
+                    // Only beep on new actual text/agent messages, ignoring local user inputs and sync pings.
+                    // className is not always a string (SVG elements expose SVGAnimatedString), so normalize first.
+                    const cls = typeof node.className === 'string'
+                        ? node.className
+                        : (typeof node.getAttribute === 'function' && node.getAttribute('class')) || '';
+                    const isMessage = cls.includes("message") || cls.includes("step");
+                    const isNotUser = !node.querySelector('.user-message') && !cls.includes("user");
+                    const isNotSync = !cls.includes("irc-sync-ping");
 
                     if (isMessage && isNotSync && isNotUser) {
                         // Debounce beeps to avoid cacophony
