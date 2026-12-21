@@ -249,4 +249,8 @@ NOTE: No unavailable log files were found. All requested project context files (
 
 ## Handoff loop 29m push-confirm + blocked probes (Dec 21, version held at 0.45.3)
 - Follow-up `HANDOFF.md` edit committed + pushed as `6c5b259` (`docs(0.45.3): record 6b6c22e push in handoff`) to `origin/loop-29m/gate-green`; both pushes exit 0. Gate (`Ran 51 tests OK`) + `/poll` live-edge verifications preserved from earlier this session.
-- P1-verify stays open: Chainlit `:8888` re-probes now **approval-blocked** (headless run, no approver — `web_fetch` + escalated-shell probe both denied), so route crawl, `[QA-AUDIT-TEST]` cleanup, and vote fan-out remain **reported-blocked**, not green. Muse.ai sweep stays **reported-blocked** (no automation path, no 2-model pass). This entry is uncommitted. No deploys or sends; version held at 0.45.3.
+- P1-verify stays open: Chainlit `:8888` re-probes now **approval-blocked** (headless run, no approver — `web_fetch` + escalated-shell probe both denied), so route crawl, `[QA-AUDIT-TEST]` cleanup, and vote fan-out remain **reported-blocked**, not green. Muse.ai sweep stays **reported-blocked** (no automation path, no 2-model pass). This entry was pushed as `5ed5749`. No deploys or sends; version held at 0.45.3.
+
+## Handoff loop 29m P1 still open (Dec 21, version held at 0.45.3)
+- Pending `HANDOFF.md` follow-up pushed as `5ed5749` (`docs(0.45.3): push-confirm + blocked probes handoff`, exit 0) to `origin/loop-29m/gate-green`; tree otherwise unchanged (pre-existing `M MEMORY.md` + untracked fleet-cycle noise left alone).
+- `:8888` re-probe via escalated shell **denied** (headless run, no approver); route crawl + `[QA-AUDIT-TEST]` cleanup + live `/poll` vote fan-out stay **reported-blocked**. Muse.ai sweep stays **reported-blocked** — no automation path and no 2-model unanimous pass, so no prompts sent. Gate (`Ran 51 tests OK`) + `/poll` live-edge verifications preserved. This entry is uncommitted; version held at 0.45.3.
