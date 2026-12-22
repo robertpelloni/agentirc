@@ -2,7 +2,7 @@
 
 ### Architecture & Patterns
 - **Orchestration Layer**: The project utilizes **Microsoft AutoGen (0.4+)** to construct multi-agent simulations. Agents (defined via `AssistantAgent`) coordinate via `RoundRobinGroupChat` (in broadcast mode) or `SelectorGroupChat` (in discuss mode).
-- **Presentation Layer**: Built on **Chainlit**. The UI forces an authentic 1990s IRC aesthetic using extensive CSS overrides (`public/style.css`), such as monospaced fonts, classic color schemes, specific scrollbars, hiding avatars, and prefixing author tags with `<Nickname>`.
+- **Presentation Layer**: Built on **Chainlit**. The UI forces an authentic 1990s IRC aesthetic using extensive CSS overrides (`public/irc.css`), such as monospaced fonts, classic color schemes, specific scrollbars, hiding avatars, and prefixing author tags with `<Nickname>`.
 - **Logic Segregation**:
   - `app.py`: Acts as the presentation entrypoint. Manages UI wiring, async Chainlit event loops (`@cl.on_chat_start`, `@cl.on_message`), settings callbacks (`@cl.on_settings_update`), and model streaming orchestration.
   - `simulator_core.py`: Encapsulates pure business logic. Handles transcript parsing, room state definitions, multi-room context shifting, data persistence (`simulator_state.json`), and markdown text string constructions.
