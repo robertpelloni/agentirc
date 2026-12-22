@@ -8,3 +8,7 @@ processed/
 data/archives/
 data/simulator.db
 chainlit.log
+
+# pi-lens generated caches
+.pi-lens/cache/
+**/.pi-lens/cache/
